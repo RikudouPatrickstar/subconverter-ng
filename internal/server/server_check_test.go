@@ -66,6 +66,9 @@ func TestHandleSub_CheckReport(t *testing.T) {
 	if len(report.DroppedRules) != 1 || !strings.Contains(report.DroppedRules[0], "no-resolve,extra") {
 		t.Errorf("dropped_rules = %v, want the 4-field rule", report.DroppedRules)
 	}
+	if report.RulesetErrors == nil {
+		t.Error("ruleset_errors should be [] in the report, not null")
+	}
 	if report.OutputBytes == 0 {
 		t.Error("output_bytes = 0: the report must describe a real render")
 	}

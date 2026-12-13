@@ -139,6 +139,7 @@ type Diagnostics struct {
 	SkippedLines      []string // subscription lines that did not parse into a node
 	EmptyGroups       []string // proxy-groups that matched no nodes (filled with DIRECT)
 	SkippedRules      []string // ruleset entries dropped for an unsupported rule type
+	RulesetErrors     []string // remote rulesets that could not be fetched (group + reason)
 	SkippedNodes      []string // nodes the chosen target cannot render
 	Duplicates        int      // nodes removed by dedup (&dedup=true)
 	Deprecated        int      // nodes removed by filter-deprecated (&fdn=true)
@@ -359,6 +360,7 @@ func diagnosticsFor(result *generator.Result, skipped []string, userinfo string)
 		SkippedLines:         skipped,
 		EmptyGroups:          result.EmptyGroups,
 		SkippedRules:         result.SkippedRules,
+		RulesetErrors:        result.RulesetErrors,
 		SkippedNodes:         result.SkippedNodes,
 		Duplicates:           result.Duplicates,
 		Deprecated:           result.DeprecatedDropped,

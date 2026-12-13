@@ -774,7 +774,7 @@ func TestCollectRules_SemaphoreConcurrency(t *testing.T) {
 		})
 	}
 	tracker := &concurrencyTrackingFetcher{}
-	rules, _ := collectRules(context.Background(), cfg, tracker, Options{})
+	rules, _, _ := collectRules(context.Background(), cfg, tracker, Options{})
 	if len(rules) != 32 {
 		t.Fatalf("expected 32 rules, got %d", len(rules))
 	}

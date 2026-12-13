@@ -2,7 +2,7 @@
 // referenced by the &config= URL parameter). It supports the subset the MVP
 // needs to reproduce a typical ACL4SSR setup:
 //
-//	ruleset=<group>,<url|[]inline-rule>
+//	ruleset=<group>,[<type>:]<url>[,<interval>] | <group>,[]inline-rule
 //	custom_proxy_group=<name>`<type>`<selector>`...`[<test-url>`<interval-spec>]
 //	enable_rule_generator=true
 //	overwrite_original_rules=true
@@ -26,9 +26,21 @@ import (
 
 // Ruleset is one ruleset= entry. Exactly one of URL or Inline is set.
 type Ruleset struct {
-	Group  string
-	URL    string // remote .list to fetch and expand
-	Inline string // inline rule body with the leading "[]" stripped (e.g. "GEOIP,CN", "FINAL")
+	Group    string
+	Type     string // optional source type prefix: surge | quanx | clash-domain | clash-ipcidr | clash-classic
+	URL      string // remote ruleset to fetch and expand
+	Inline   string // inline rule body with the leading "[]" stripped (e.g. "GEOIP,CN", "FINAL")
+	Interval int    // optional rule-provider refresh interval, in seconds
+}
+
+// rulesetTypes are the source type prefixes subconverter accepts in front of a
+// remote ruleset URL: ruleset=<group>,<type>:<url>[,<interval>].
+var rulesetTypes = map[string]bool{
+	"surge":         true,
+	"quanx":         true,
+	"clash-domain":  true,
+	"clash-ipcidr":  true,
+	"clash-classic": true,
 }
 
 // ProxyGroup is one custom_proxy_group= entry.
@@ -166,7 +178,9 @@ func Parse(data []byte) *Config {
 }
 
 // parseRuleset splits "group,rhs" on the FIRST comma so inline rules that
-// themselves contain commas (e.g. []GEOIP,CN) are preserved.
+// themselves contain commas (e.g. []GEOIP,CN) are preserved. A remote rhs may
+// carry an optional "<type>:" prefix and a trailing ",<interval>" (both
+// subconverter syntax); neither is part of the URL that gets fetched.
 func parseRuleset(val string) (Ruleset, bool) {
 	group, rhs, ok := strings.Cut(val, ",")
 	if !ok {
@@ -180,7 +194,32 @@ func parseRuleset(val string) (Ruleset, bool) {
 	if strings.HasPrefix(rhs, "[]") {
 		return Ruleset{Group: group, Inline: rhs[2:]}, true
 	}
-	return Ruleset{Group: group, URL: rhs}, true
+
+	rs := Ruleset{Group: group}
+	// Optional source type prefix. Only strip a KNOWN type so a URL with a
+	// userinfo component ("https://user:pass@host/...") is left untouched.
+	if prefix, rest, ok := strings.Cut(rhs, ":"); ok {
+		if typ := strings.ToLower(strings.TrimSpace(prefix)); rulesetTypes[typ] {
+			rs.Type = typ
+			rhs = strings.TrimSpace(rest)
+			if rhs == "" {
+				return Ruleset{}, false
+			}
+		}
+	}
+	// Optional trailing update interval. Only a bare non-negative integer is
+	// treated as one, so commas inside a signed URL survive.
+	if i := strings.LastIndex(rhs, ","); i > 0 {
+		if n, err := strconv.Atoi(strings.TrimSpace(rhs[i+1:])); err == nil && n >= 0 {
+			rs.Interval = n
+			rhs = strings.TrimSpace(rhs[:i])
+		}
+	}
+	if rhs == "" {
+		return Ruleset{}, false
+	}
+	rs.URL = rhs
+	return rs, true
 }
 
 // parseProxyGroup parses the backtick-delimited custom_proxy_group format,

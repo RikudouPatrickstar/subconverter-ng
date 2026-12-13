@@ -108,9 +108,10 @@ func GenerateClashProvider(ctx context.Context, localNodes []*proxy.Proxy, cfg *
 		groups = defaultProviderGroups(providerNames)
 		rules = []string{"MATCH,🚀 节点选择"}
 	} else {
-		var skipped []string
-		rules, skipped = buildRules(ctx, cfg, f, opts)
+		var skipped, rulesetErrors []string
+		rules, skipped, rulesetErrors = buildRules(ctx, cfg, f, opts)
 		res.SkippedRules = skipped
+		res.RulesetErrors = rulesetErrors
 	}
 
 	proxiesNode, err := proxiesNode(proxies)

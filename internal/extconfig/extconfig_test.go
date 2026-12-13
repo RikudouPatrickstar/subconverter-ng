@@ -80,6 +80,36 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestParseRulesetTypeAndInterval(t *testing.T) {
+	cfg := Parse([]byte(`[custom]
+ruleset=DIRECT,https://example.com/rules.list,120
+ruleset=AI,clash-classic:https://example.com/ai.yaml,3600
+ruleset=DOM,CLASH-DOMAIN:https://example.com/domains.yaml
+ruleset=USER,https://user:pass@example.com/list
+ruleset=TAIL,https://example.com/list,abc
+`))
+	if len(cfg.Rulesets) != 5 {
+		t.Fatalf("rulesets = %d, want 5: %+v", len(cfg.Rulesets), cfg.Rulesets)
+	}
+	if rs := cfg.Rulesets[0]; rs.URL != "https://example.com/rules.list" || rs.Interval != 120 || rs.Type != "" {
+		t.Errorf("interval suffix parsed wrong: %+v", rs)
+	}
+	if rs := cfg.Rulesets[1]; rs.Type != "clash-classic" || rs.URL != "https://example.com/ai.yaml" || rs.Interval != 3600 {
+		t.Errorf("clash-classic prefix/interval parsed wrong: %+v", rs)
+	}
+	if rs := cfg.Rulesets[2]; rs.Type != "clash-domain" || rs.URL != "https://example.com/domains.yaml" || rs.Interval != 0 {
+		t.Errorf("clash-domain prefix parsed wrong: %+v", rs)
+	}
+	// "https:" is not a ruleset type, so a URL with userinfo stays intact.
+	if rs := cfg.Rulesets[3]; rs.Type != "" || rs.URL != "https://user:pass@example.com/list" {
+		t.Errorf("userinfo URL mangled: %+v", rs)
+	}
+	// A non-numeric tail is part of the URL, not an interval.
+	if rs := cfg.Rulesets[4]; rs.Interval != 0 || rs.URL != "https://example.com/list,abc" {
+		t.Errorf("non-numeric tail parsed as interval: %+v", rs)
+	}
+}
+
 func TestParseDefaultsRuleGeneratorOn(t *testing.T) {
 	cfg := Parse([]byte(""))
 	if !cfg.EnableRuleGenerator {

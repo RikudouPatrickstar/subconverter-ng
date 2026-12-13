@@ -160,6 +160,7 @@ curl -s 'http://127.0.0.1:25500/sub?target=clash&url=...&config=...&check=true'
   "unsupported_nodes": [],
   "empty_groups": ["🇯🇵 JP"],
   "dropped_rules": ["IP-CIDR,10.0.0.0/8,no-resolve,extra,DIRECT"],
+  "ruleset_errors": [],
   "duplicates": 0,
   "deprecated": 0,
   "filtered_remarks": 0,
@@ -176,6 +177,7 @@ curl -s 'http://127.0.0.1:25500/sub?target=clash&url=...&config=...&check=true'
 | `unsupported_nodes` | Nodes the target format cannot carry, dropped by name |
 | `empty_groups` | Groups whose selector matched no node (they are filled with `DIRECT`). Usually a wrong regex or the airport renamed its nodes |
 | `dropped_rules` | Rules that could not be rendered safely, such as lines with more than three fields |
+| `ruleset_errors` | Remote rulesets that could not be fetched (group name + reason). URL credentials are redacted; an error page is no longer silently treated as an empty ruleset |
 | `duplicates` / `deprecated` / `filtered_remarks` / `excluded_protocols` | Nodes removed by `&dedup` / `&fdn` / `&include` / `&exclude` / `&exclude_protocol` |
 | `subscription_userinfo` | Traffic and expiry from the airport headers (omitted when absent) |
 

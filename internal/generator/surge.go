@@ -91,15 +91,17 @@ func generateSurgeFamily(ctx context.Context, flavor surgeFlavor, nodes []*proxy
 	if err != nil {
 		return nil, err
 	}
+	groupRefs := groupNames(cfg)
 	b.WriteString("\n[Proxy Group]\n")
 	for _, g := range groups {
-		b.WriteString(formatSurgeGroup(g, emitted))
+		b.WriteString(formatSurgeGroup(g, emitted, groupRefs))
 		b.WriteByte('\n')
 	}
 
 	// Rules: expand to neutral rules then format in Surge syntax, dropping types
 	// the family does not support.
-	neutral, skippedRules := collectRules(ctx, cfg, f, opts)
+	neutral, skippedRules, rulesetErrors := collectRules(ctx, cfg, f, opts)
+	res.RulesetErrors = rulesetErrors
 	b.WriteString("\n[Rule]\n")
 	for _, r := range neutral {
 		if line, ok := formatSurgeRule(r); ok {
@@ -115,10 +117,12 @@ func generateSurgeFamily(ctx context.Context, flavor surgeFlavor, nodes []*proxy
 	return res, nil
 }
 
-// formatSurgeGroup renders one proxy group line. Members not present in emitted
-// (skipped nodes) are filtered out; if that empties the group it falls back to
-// DIRECT so the config still loads.
-func formatSurgeGroup(g groupOut, emitted map[string]bool) string {
+// formatSurgeGroup renders one proxy group line. Members naming a node that was
+// not emitted (skipped by this flavor) are filtered out; group references and
+// builtin policies always survive, because they are defined elsewhere in the
+// same config. If filtering empties the group it falls back to DIRECT so the
+// config still loads.
+func formatSurgeGroup(g groupOut, emitted, groupRefs map[string]bool) string {
 	typ := g.Type
 	switch typ {
 	case "select", "url-test", "fallback", "load-balance":
@@ -128,8 +132,7 @@ func formatSurgeGroup(g groupOut, emitted map[string]bool) string {
 	}
 	members := make([]string, 0, len(g.Proxies))
 	for _, m := range g.Proxies {
-		// Keep builtins/group refs; drop references to nodes we didn't emit.
-		if m == "DIRECT" || m == "REJECT" || !isNodeName(m) || emitted[m] {
+		if surgeBuiltinPolicies[m] || groupRefs[m] || emitted[m] {
 			members = append(members, m)
 		}
 	}
@@ -151,9 +154,12 @@ func formatSurgeGroup(g groupOut, emitted map[string]bool) string {
 	return g.Name + " = " + strings.Join(parts, ", ")
 }
 
-// isNodeName reports whether m looks like a node/group name rather than a Surge
-// builtin policy. Used only to decide whether the emitted-filter applies.
-func isNodeName(m string) bool { return m != "DIRECT" && m != "REJECT" && m != "REJECT-DROP" }
+// surgeBuiltinPolicies are policies the surge family accepts without a [Proxy]
+// or [Proxy Group] line.
+var surgeBuiltinPolicies = map[string]bool{
+	"DIRECT": true, "REJECT": true, "REJECT-TINYGIF": true,
+	"REJECT-DROP": true, "REJECT-NO-DROP": true,
+}
 
 // surgeSupportedRuleTypes is the set of rule matchers the surge family accepts.
 var surgeSupportedRuleTypes = map[string]string{

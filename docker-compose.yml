@@ -5,7 +5,7 @@ services:
   subconverter-ng:
     # Pulls the published image. Pin a release with SUBNG_IMAGE, or build
     # locally with `make docker` and point SUBNG_IMAGE at that image tag.
-    image: ${SUBNG_IMAGE:-ghcr.io/jungley8/subconverter-ng:latest}
+    image: ${SUBNG_IMAGE:-thisispatrick/subconverter-ng:latest}
     container_name: subconverter-ng
     restart: unless-stopped
     ports:

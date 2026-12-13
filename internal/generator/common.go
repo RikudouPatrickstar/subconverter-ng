@@ -15,6 +15,8 @@ package generator
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -321,19 +323,22 @@ var tailscaleRules = []Rule{
 // collectRules expands every ruleset in declared order into neutral Rule values.
 // Remote rulesets are fetched concurrently but assembled in declared order;
 // inline rulesets ([]GEOIP,CN, []FINAL) are expanded directly. Entries with an
-// unsupported rule type are returned in skipped instead of rules.
+// unsupported rule type are returned in skipped instead of rules; remote
+// rulesets that could not be fetched are returned in failed, so a 404 or a
+// blocked request is diagnosable instead of silently yielding no rules.
 // When opts.Tailscale is true, Tailscale direct rules are prepended.
-func collectRules(ctx context.Context, cfg *extconfig.Config, f Fetcher, opts Options) (rules []Rule, skipped []string) {
+func collectRules(ctx context.Context, cfg *extconfig.Config, f Fetcher, opts Options) (rules []Rule, skipped, failed []string) {
 	var tsRules []Rule
 	if opts.Tailscale {
 		tsRules = append(tsRules, tailscaleRules...)
 	}
 	if !cfg.EnableRuleGenerator {
-		return tsRules, nil
+		return tsRules, nil, nil
 	}
 	type fetched struct {
 		rules   []Rule
 		skipped []string
+		err     error
 	}
 	results := make([]fetched, len(cfg.Rulesets))
 	const maxConcurrentRulesetFetches = 16
@@ -344,20 +349,22 @@ func collectRules(ctx context.Context, cfg *extconfig.Config, f Fetcher, opts Op
 			continue
 		}
 		wg.Add(1)
-		go func(i int, url, group string) {
+		go func(i int, rs extconfig.Ruleset) {
 			defer wg.Done()
 			select {
 			case sem <- struct{}{}:
 				defer func() { <-sem }()
 			case <-ctx.Done():
+				results[i].err = ctx.Err()
 				return
 			}
-			data, err := f.Get(ctx, url)
+			data, err := f.Get(ctx, rs.URL)
 			if err != nil {
+				results[i].err = err
 				return
 			}
-			results[i].rules, results[i].skipped = parseRemoteRuleset(data, group)
-		}(i, rs.URL, rs.Group)
+			results[i].rules, results[i].skipped = parseRemoteRuleset(data, rs.Group, rs.Type)
+		}(i, rs)
 	}
 	wg.Wait()
 
@@ -370,10 +377,16 @@ func collectRules(ctx context.Context, cfg *extconfig.Config, f Fetcher, opts Op
 			}
 			continue
 		}
+		if results[i].err != nil {
+			// Fetch errors are already redacted (fetch.Client masks URL
+			// secrets); keep the group name so the failing entry is obvious.
+			failed = append(failed, fmt.Sprintf("%s: %v", rs.Group, results[i].err))
+			continue
+		}
 		rules = append(rules, results[i].rules...)
 		skipped = append(skipped, results[i].skipped...)
 	}
-	return append(tsRules, rules...), skipped
+	return append(tsRules, rules...), skipped, failed
 }
 
 // logicalRuleTypes are the only matchers whose Value legally contains commas
@@ -422,10 +435,13 @@ func parseInlineRule(body, group string) (Rule, bool) {
 	return parseRuleBody(strings.TrimSpace(body), group)
 }
 
-// parseRemoteRuleset parses an ACL4SSR-style .list file into neutral Rule
-// values, tagging each with group. Rule types are kept verbatim so each target
-// can emit what it supports; only lines that are not rule-shaped go to skipped.
-func parseRemoteRuleset(data []byte, group string) (out []Rule, skipped []string) {
+// parseRemoteRuleset parses an ACL4SSR-style .list file (or a Clash
+// rule-provider YAML payload) into neutral Rule values, tagging each with group.
+// Rule types are kept verbatim so each target can emit what it supports; only
+// lines that are not rule-shaped go to skipped. typ is the optional ruleset
+// source type (clash-domain, clash-ipcidr, ...); domain/ipcidr providers carry
+// bare values with no rule type, which are mapped to the matching rule here.
+func parseRemoteRuleset(data []byte, group, typ string) (out []Rule, skipped []string) {
 	for _, raw := range strings.Split(string(data), "\n") {
 		line := strings.TrimSpace(strings.TrimRight(raw, "\r"))
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "//") {
@@ -439,6 +455,10 @@ func parseRemoteRuleset(data []byte, group string) (out []Rule, skipped []string
 				continue
 			}
 		}
+		if r, ok := parseBareProviderEntry(line, group, typ); ok {
+			out = append(out, r)
+			continue
+		}
 		if r, ok := parseRuleBody(line, group); ok {
 			out = append(out, r)
 		} else {
@@ -446,6 +466,39 @@ func parseRemoteRuleset(data []byte, group string) (out []Rule, skipped []string
 		}
 	}
 	return out, skipped
+}
+
+// parseBareProviderEntry maps the value-only payload of a Clash domain/ipcidr
+// rule-provider to a neutral rule. Classical/surge/quanx payloads already carry
+// "TYPE,VALUE", so they fall through to parseRuleBody.
+func parseBareProviderEntry(line, group, typ string) (Rule, bool) {
+	if strings.Contains(line, ",") {
+		return Rule{}, false // rule-shaped, let parseRuleBody handle it
+	}
+	switch typ {
+	case "clash-domain":
+		v := strings.TrimSpace(line)
+		// "+.example.com" matches the domain and its subdomains; "*.example.com"
+		// matches subdomains only. DOMAIN-SUFFIX is the closest rule mihomo
+		// accepts for the former; upstream maps both to a suffix rule.
+		v = strings.TrimPrefix(v, "+.")
+		v = strings.TrimPrefix(v, "*.")
+		if v == "" || strings.ContainsAny(v, " \t/") {
+			return Rule{}, false
+		}
+		return Rule{Type: "DOMAIN-SUFFIX", Value: v, Group: group}, true
+	case "clash-ipcidr":
+		p, err := netip.ParsePrefix(strings.TrimSpace(line))
+		if err != nil {
+			return Rule{}, false
+		}
+		ruleType := "IP-CIDR"
+		if p.Addr().Is6() {
+			ruleType = "IP-CIDR6"
+		}
+		return Rule{Type: ruleType, Value: p.String(), Group: group}, true
+	}
+	return Rule{}, false
 }
 
 // --- shared typed accessors over the Clash field bag (map[string]any) ---

@@ -66,7 +66,7 @@ subconverter-ng convert \
 
 `subconverter-ng` 解析 subconverter 的 INI 外部配置，兼容主流 **ACL4SSR** 规则，支持：
 
-- `ruleset=` —— 远程规则列表，以及 `[]GEOIP,CN`、`[]FINAL` 等内联规则
+- `ruleset=` —— 远程规则列表（支持 `surge:` / `quanx:` / `clash-domain:` / `clash-ipcidr:` / `clash-classic:` 类型前缀和可选的 `,<更新间隔>`），以及 `[]GEOIP,CN`、`[]FINAL` 等内联规则
 - `custom_proxy_group=` —— backtick 分隔的分组（`select` / `url-test` / 正则筛选 / `[]` 组引用）
 - `exclude_remarks=` / `include_remarks=` —— 节点名过滤
 - `exclude_protocol=` —— 排除指定协议（如 `hysteria2,tuic`）

@@ -124,6 +124,48 @@ func TestURLRegexTargetAware(t *testing.T) {
 	}
 }
 
+// TestGenerateSurge_KeepsGroupReferences is the regression test for a select
+// group that names other groups. The member filter must only drop nodes this
+// flavor skipped, not group references: ACL4SSR's main selector is exactly
+// `select, []自动选择, []香港节点, ..., []DIRECT`, and dropping those references
+// left Surfboard/Surge with `select, DIRECT` only.
+func TestGenerateSurge_KeepsGroupReferences(t *testing.T) {
+	cfg := extconfig.Parse(acl4ssrFixture(t, "acl4ssr-real.ini"))
+	res, err := GenerateSurge(context.Background(), acl4ssrNodes(), cfg, fakeFetcher{}, Options{})
+	if err != nil {
+		t.Fatalf("GenerateSurge: %v", err)
+	}
+	out := string(res.Output)
+
+	for _, want := range []string{
+		"🚀 节点选择 = select, ♻️ 自动选择, 🇭🇰 香港节点, 🇯🇵 日本节点, 🇺🇸 美国节点, DIRECT",
+		"📲 电报消息 = select, 🚀 节点选择, DIRECT",
+		"🐟 漏网之鱼 = select, 🚀 节点选择, DIRECT, REJECT",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("surge output missing group line %q\n---\n%s", want, out)
+		}
+	}
+	if !strings.Contains(out, "♻️ 自动选择 = url-test, 🇭🇰 香港 01, 🇯🇵 日本 01, 🇺🇸 美国 01, 🇸🇬 新加坡 01") {
+		t.Errorf("url-test group lost its nodes:\n%s", out)
+	}
+}
+
+// TestFormatSurgeGroup_FiltersOnlyMissingNodes pins the member filter: builtins
+// and group references survive, a node this flavor did not emit is dropped.
+func TestFormatSurgeGroup_FiltersOnlyMissingNodes(t *testing.T) {
+	g := groupOut{
+		Name:    "G",
+		Type:    "select",
+		Proxies: []string{"Node", "Group", "DIRECT", "REJECT-TINYGIF", "Gone"},
+	}
+	got := formatSurgeGroup(g, map[string]bool{"Node": true}, map[string]bool{"Group": true})
+	want := "G = select, Node, Group, DIRECT, REJECT-TINYGIF"
+	if got != want {
+		t.Errorf("formatSurgeGroup = %q, want %q", got, want)
+	}
+}
+
 func TestGenerateShadowrocket_VLESS(t *testing.T) {
 	cfg, f := surgeSampleConfig()
 	res, err := GenerateShadowrocket(context.Background(), surgeNodes(t), cfg, f, Options{})

@@ -160,6 +160,7 @@ curl -s 'http://127.0.0.1:25500/sub?target=clash&url=...&config=...&check=true'
   "unsupported_nodes": [],
   "empty_groups": ["🇯🇵 JP"],
   "dropped_rules": ["IP-CIDR,10.0.0.0/8,no-resolve,extra,DIRECT"],
+  "ruleset_errors": [],
   "duplicates": 0,
   "deprecated": 0,
   "filtered_remarks": 0,
@@ -176,6 +177,7 @@ curl -s 'http://127.0.0.1:25500/sub?target=clash&url=...&config=...&check=true'
 | `unsupported_nodes` | 目标格式无法承载、被丢弃的节点名 |
 | `empty_groups` | 选择器没匹配到任何节点的分组（已填入 `DIRECT`）。通常是正则写错，或机场改了节点名 |
 | `dropped_rules` | 无法安全渲染的规则，例如超过三个字段的行 |
+| `ruleset_errors` | 抓取失败的远程规则集（分组名 + 原因）。URL 中的凭据会脱敏；错误页不会再被静默当成空规则集 |
 | `duplicates` / `deprecated` / `filtered_remarks` / `excluded_protocols` | `&dedup` / `&fdn` / `&include` / `&exclude` / `&exclude_protocol` 移除的节点数 |
 | `subscription_userinfo` | 机场返回的流量/到期信息（没有该响应头时省略） |
 

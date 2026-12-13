@@ -66,7 +66,7 @@ Common flags:
 
 `subconverter-ng` parses subconverter's INI external config, is compatible with the mainstream **ACL4SSR** rules, and supports:
 
-- `ruleset=` — remote rule lists, plus inline rules like `[]GEOIP,CN` and `[]FINAL`
+- `ruleset=` — remote rule lists (with the optional `surge:` / `quanx:` / `clash-domain:` / `clash-ipcidr:` / `clash-classic:` type prefix and `,<interval>`), plus inline rules like `[]GEOIP,CN` and `[]FINAL`
 - `custom_proxy_group=` — backtick-separated groups (`select` / `url-test` / regex filters / `[]` group references)
 - `exclude_remarks=` / `include_remarks=` — node-name filtering
 - `exclude_protocol=` — exclude nodes by protocol or type (e.g. `hysteria2,tuic`)

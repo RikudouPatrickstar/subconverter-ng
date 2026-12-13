@@ -441,9 +441,13 @@ func (s *Server) handleSub(w http.ResponseWriter, r *http.Request) {
 		"unsupported_nodes", len(diag.SkippedNodes),
 		"empty_groups", len(diag.EmptyGroups),
 		"dropped_rules", len(diag.SkippedRules),
+		"ruleset_errors", len(diag.RulesetErrors),
 	)
 	if len(diag.SkippedRules) > 0 {
 		slog.Info("dropped rules (unsupported type)", "rules", strings.Join(diag.SkippedRules, ", "))
+	}
+	if len(diag.RulesetErrors) > 0 {
+		slog.Warn("rulesets could not be fetched", "errors", strings.Join(diag.RulesetErrors, ", "))
 	}
 	if len(diag.SkippedNodes) > 0 {
 		slog.Info("nodes unsupported by target", "target", display, "nodes", strings.Join(diag.SkippedNodes, ", "))
@@ -498,6 +502,7 @@ type checkReport struct {
 	UnsupportedNodes     []string `json:"unsupported_nodes"`
 	EmptyGroups          []string `json:"empty_groups"`
 	DroppedRules         []string `json:"dropped_rules"`
+	RulesetErrors        []string `json:"ruleset_errors"`
 	Duplicates           int      `json:"duplicates"`
 	Deprecated           int      `json:"deprecated"`
 	FilteredRemarks      int      `json:"filtered_remarks"`
@@ -527,6 +532,7 @@ func writeCheckReport(w http.ResponseWriter, diag *convert.Diagnostics, display 
 		UnsupportedNodes:     nonNil(diag.SkippedNodes),
 		EmptyGroups:          nonNil(diag.EmptyGroups),
 		DroppedRules:         nonNil(diag.SkippedRules),
+		RulesetErrors:        nonNil(diag.RulesetErrors),
 		Duplicates:           diag.Duplicates,
 		Deprecated:           diag.Deprecated,
 		FilteredRemarks:      diag.Filtered,

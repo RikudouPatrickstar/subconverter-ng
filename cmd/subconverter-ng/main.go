@@ -319,10 +319,13 @@ func cmdConvert(args []string) {
 	if err != nil {
 		fatal("convert: %v", config.RedactError(err))
 	}
-	fmt.Fprintf(os.Stderr, "ok: %d nodes, %d unparsed lines, %d dup, %d deprecated, %d filtered (remarks), %d excluded by protocol, %d nodes unsupported by target, %d empty groups, %d rules dropped (unsupported type)\n",
-		diag.NodeCount, len(diag.SkippedLines), diag.Duplicates, diag.Deprecated, diag.Filtered, diag.ExcludedProtocols, len(diag.SkippedNodes), len(diag.EmptyGroups), len(diag.SkippedRules))
+	fmt.Fprintf(os.Stderr, "ok: %d nodes, %d unparsed lines, %d dup, %d deprecated, %d filtered (remarks), %d excluded by protocol, %d nodes unsupported by target, %d empty groups, %d rules dropped (unsupported type), %d rulesets failed to fetch\n",
+		diag.NodeCount, len(diag.SkippedLines), diag.Duplicates, diag.Deprecated, diag.Filtered, diag.ExcludedProtocols, len(diag.SkippedNodes), len(diag.EmptyGroups), len(diag.SkippedRules), len(diag.RulesetErrors))
 	for _, r := range diag.SkippedRules {
 		fmt.Fprintf(os.Stderr, "  dropped rule (unsupported type): %s\n", r)
+	}
+	for _, r := range diag.RulesetErrors {
+		fmt.Fprintf(os.Stderr, "  ruleset fetch failed: %s\n", r)
 	}
 	for _, n := range diag.SkippedNodes {
 		fmt.Fprintf(os.Stderr, "  node unsupported by target: %s\n", n)

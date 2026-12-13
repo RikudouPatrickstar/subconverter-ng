@@ -148,7 +148,8 @@ func GenerateSingbox(ctx context.Context, nodes []*proxy.Proxy, cfg *extconfig.C
 	}
 
 	// Route rules from neutral rules.
-	neutral, skippedRules := collectRules(ctx, cfg, f, opts)
+	neutral, skippedRules, rulesetErrors := collectRules(ctx, cfg, f, opts)
+	res.RulesetErrors = rulesetErrors
 	var collector *ruleSetCollector
 	if schema != nil && schema.ruleSets {
 		collector = &ruleSetCollector{}

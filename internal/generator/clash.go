@@ -184,6 +184,7 @@ type Result struct {
 	NodeCount         int
 	EmptyGroups       []string // groups that matched no nodes (filled with DIRECT)
 	SkippedRules      []string // source rules dropped for an unsupported rule type
+	RulesetErrors     []string // remote rulesets that could not be fetched (group + reason)
 	SkippedNodes      []string // nodes a target cannot render (name + reason)
 	Duplicates        int      // nodes removed by dedup
 	DeprecatedDropped int      // nodes removed by filter-deprecated (fdn)
@@ -254,9 +255,10 @@ func GenerateClash(ctx context.Context, nodes []*proxy.Proxy, cfg *extconfig.Con
 	if opts.UseRuleProviders {
 		rules, providers, res.SkippedRules = buildRuleProviders(cfg, opts)
 	} else {
-		var skippedRules []string
-		rules, skippedRules = buildRules(ctx, cfg, f, opts)
+		var skippedRules, rulesetErrors []string
+		rules, skippedRules, rulesetErrors = buildRules(ctx, cfg, f, opts)
 		res.SkippedRules = skippedRules
+		res.RulesetErrors = rulesetErrors
 	}
 
 	proxiesNode, err := proxiesNode(proxies)
@@ -780,8 +782,8 @@ func resolveSelectors(selectors []string, nodes []*proxy.Proxy, allNames []strin
 // buildRules expands all rulesets in declared order into Clash rule lines. The
 // concurrent fetch + neutral parsing lives in collectRules (common.go); this
 // just formats each neutral Rule as a Clash rule string.
-func buildRules(ctx context.Context, cfg *extconfig.Config, f Fetcher, opts Options) (rules, skipped []string) {
-	neutral, skipped := collectRules(ctx, cfg, f, opts)
+func buildRules(ctx context.Context, cfg *extconfig.Config, f Fetcher, opts Options) (rules, skipped, failed []string) {
+	neutral, skipped, failed := collectRules(ctx, cfg, f, opts)
 	for _, r := range neutral {
 		if line, ok := formatClashRule(r); ok {
 			rules = append(rules, line)
@@ -789,7 +791,7 @@ func buildRules(ctx context.Context, cfg *extconfig.Config, f Fetcher, opts Opti
 			skipped = append(skipped, r.Type+","+r.Value)
 		}
 	}
-	return rules, skipped
+	return rules, skipped, failed
 }
 
 // buildRuleProviders implements subconverter's expand=false output. Instead of
@@ -829,13 +831,30 @@ func buildRuleProviders(cfg *extconfig.Config, opts Options) (rules []string, pr
 			if providers == nil {
 				providers = map[string]any{}
 			}
+			// A clash-domain / clash-ipcidr / clash-classic ruleset is a
+			// Clash provider payload, so both its behavior and its wire format
+			// must match the content. surge/quanx/untyped ACL4SSR lists are
+			// plain text classical rule lists.
+			behavior, format := "classical", "text"
+			switch rs.Type {
+			case "clash-domain":
+				behavior, format = "domain", "yaml"
+			case "clash-ipcidr":
+				behavior, format = "ipcidr", "yaml"
+			case "clash-classic":
+				format = "yaml"
+			}
+			interval := rs.Interval
+			if interval <= 0 {
+				interval = 86400
+			}
 			providers[name] = map[string]any{
 				"type":     "http",
-				"behavior": "classical",
+				"behavior": behavior,
 				"url":      rs.URL,
 				"path":     "./ruleset/" + name + ".list",
-				"interval": 86400,
-				"format":   "text",
+				"interval": interval,
+				"format":   format,
 			}
 		}
 		key := name + "\x00" + rs.Group
@@ -885,7 +904,7 @@ func expandInlineRule(body, group string) (string, bool) {
 // for group (a thin Clash formatter over parseRemoteRuleset). Lines with an
 // unsupported rule type are collected into skipped rather than emitted.
 func expandRemoteRuleset(data []byte, group string) (out, skipped []string) {
-	rules, skipped := parseRemoteRuleset(data, group)
+	rules, skipped := parseRemoteRuleset(data, group, "")
 	for _, r := range rules {
 		if line, ok := formatClashRule(r); ok {
 			out = append(out, line)

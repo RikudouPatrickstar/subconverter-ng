@@ -64,7 +64,8 @@ func GenerateQuanX(ctx context.Context, nodes []*proxy.Proxy, cfg *extconfig.Con
 		b.WriteByte('\n')
 	}
 
-	neutral, skippedRules := collectRules(ctx, cfg, f, opts)
+	neutral, skippedRules, rulesetErrors := collectRules(ctx, cfg, f, opts)
+	res.RulesetErrors = rulesetErrors
 	b.WriteString("\n[filter_local]\n")
 	for _, r := range neutral {
 		if line, ok := formatQuanXRule(r); ok {

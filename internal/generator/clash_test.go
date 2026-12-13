@@ -208,6 +208,111 @@ func TestGenerateClash_RuleProviders(t *testing.T) {
 	}
 }
 
+func TestGenerateClash_RuleProviderTypeAndInterval(t *testing.T) {
+	cfg := &extconfig.Config{
+		EnableRuleGenerator: true,
+		ProxyGroups: []extconfig.ProxyGroup{
+			{Name: "🚀 Proxy", Type: "select", Selectors: []string{".*"}},
+		},
+		Rulesets: []extconfig.Ruleset{
+			{Group: "🚀 Proxy", Type: "clash-domain", URL: "https://example.com/domain.yaml", Interval: 120},
+			{Group: "🚀 Proxy", Type: "clash-ipcidr", URL: "https://example.com/ip.yaml"},
+			{Group: "🚀 Proxy", Type: "clash-classic", URL: "https://example.com/rules.list"},
+		},
+	}
+	// Rule-providers mode must not fetch the rulesets.
+	res, err := GenerateClash(context.Background(), mkNodes(), cfg, fakeFetcher{}, Options{UseRuleProviders: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		RuleProviders map[string]map[string]any `yaml:"rule-providers"`
+	}
+	if err := yaml.Unmarshal(res.Output, &doc); err != nil {
+		t.Fatalf("invalid yaml: %v", err)
+	}
+	want := map[string]struct {
+		behavior string
+		format   string
+		interval int
+	}{
+		"https://example.com/domain.yaml": {"domain", "yaml", 120},
+		"https://example.com/ip.yaml":     {"ipcidr", "yaml", 86400},
+		"https://example.com/rules.list":  {"classical", "yaml", 86400},
+	}
+	for name, p := range doc.RuleProviders {
+		w, ok := want[p["url"].(string)]
+		if !ok {
+			t.Errorf("unexpected provider %q: %v", name, p)
+			continue
+		}
+		if p["behavior"] != w.behavior {
+			t.Errorf("provider %q behavior = %v, want %s", name, p["behavior"], w.behavior)
+		}
+		if p["format"] != w.format {
+			t.Errorf("provider %q format = %v, want %s", name, p["format"], w.format)
+		}
+		if p["interval"] != w.interval {
+			t.Errorf("provider %q interval = %v, want %d", name, p["interval"], w.interval)
+		}
+	}
+	if len(doc.RuleProviders) != len(want) {
+		t.Errorf("providers = %d, want %d", len(doc.RuleProviders), len(want))
+	}
+	if len(res.RulesetErrors) != 0 {
+		t.Errorf("rule-provider mode should not fetch: %v", res.RulesetErrors)
+	}
+}
+
+func TestCollectRules_FetchFailureReported(t *testing.T) {
+	cfg := &extconfig.Config{
+		EnableRuleGenerator: true,
+		Rulesets: []extconfig.Ruleset{
+			{Group: "🎯 Direct", URL: "https://example.com/missing.list"},
+		},
+	}
+	rules, skipped, failed := collectRules(context.Background(), cfg, fakeFetcher{}, Options{})
+	if len(rules) != 0 || len(skipped) != 0 {
+		t.Errorf("rules=%v skipped=%v, want empty", rules, skipped)
+	}
+	if len(failed) != 1 || !strings.Contains(failed[0], "🎯 Direct") {
+		t.Errorf("failed = %v, want one entry naming the group", failed)
+	}
+}
+
+func TestParseRemoteRuleset_TypedProviders(t *testing.T) {
+	domain := "payload:\n  - '+.google.com'\n  - '*.example.com'\n  - exact.org\n"
+	rules, skipped := parseRemoteRuleset([]byte(domain), "🤖 AI", "clash-domain")
+	if len(skipped) != 0 {
+		t.Fatalf("domain payload skipped lines: %v", skipped)
+	}
+	got := map[string]string{}
+	for _, r := range rules {
+		got[r.Value] = r.Type
+	}
+	for value, typ := range map[string]string{
+		"google.com":  "DOMAIN-SUFFIX",
+		"example.com": "DOMAIN-SUFFIX",
+		"exact.org":   "DOMAIN-SUFFIX",
+	} {
+		if got[value] != typ {
+			t.Errorf("%s -> %q, want %s (all: %v)", value, got[value], typ, got)
+		}
+	}
+
+	ipcidr := "payload:\n  - 10.0.0.0/8\n  - 2001:db8::/32\n  - not-a-cidr\n"
+	rules, skipped = parseRemoteRuleset([]byte(ipcidr), "🎯 Direct", "clash-ipcidr")
+	if len(rules) != 2 || len(skipped) != 1 {
+		t.Fatalf("ipcidr rules=%v skipped=%v", rules, skipped)
+	}
+	if rules[0].Type != "IP-CIDR" || rules[0].Value != "10.0.0.0/8" {
+		t.Errorf("ipv4 rule = %+v", rules[0])
+	}
+	if rules[1].Type != "IP-CIDR6" || rules[1].Value != "2001:db8::/32" {
+		t.Errorf("ipv6 rule = %+v", rules[1])
+	}
+}
+
 func TestApplyNodeOptions(t *testing.T) {
 	nodes := mkNodes()
 	if err := applyNodeOptions(nodes, Options{UDP: true, TFO: true, SkipCertVerify: true}); err != nil {
